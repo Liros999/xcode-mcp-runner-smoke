@@ -3,17 +3,26 @@ on: [push, workflow_dispatch]
 permissions: {}
 jobs:
   probe:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 6
     steps:
-      - name: Enable Apple headless MCP
+      - name: Launch Xcode with a synthetic workspace
         run: |
           xcodebuild -version
           xcrun --find mcpbridge
-          xcrun --find mcp-server
-          # Disposable runner only. No checkout or secrets are supplied.
-          sudo -n xcrun mcp-server enable --unsafe-always-allow-all-agents
-          xcrun mcp-server status
+          # This preference applies only to the disposable runner's user.
+          defaults write com.apple.dt.Xcode IDEAllowUnauthenticatedAgents -bool YES
+          cd "$RUNNER_TEMP"
+          mkdir mcp-probe
+          cd mcp-probe
+          swift package init --type executable --name MCPProbe
+          open -a Xcode "$PWD/Package.swift"
+          for i in {1..20}; do
+            if pgrep -x Xcode; then break; fi
+            sleep 1
+          done
+          pgrep -x Xcode
+          sleep 5
       - name: Call Apple's MCP server over stdio
         run: |
           python3 -u - <<'PY'
@@ -73,7 +82,7 @@ jobs:
               tools = request(2, "tools/list")["tools"]
               names = {tool["name"] for tool in tools}
               print(f"Discovered {len(names)} tools")
-              allowed = ("XcodeListWorkspaces", "XcodeListWindows", "DocumentationSearch")
+              allowed = ("XcodeListWindows", "XcodeListWorkspaces", "DocumentationSearch")
               name = next((name for name in allowed if name in names), None)
               if not name:
                   raise RuntimeError(f"No requested read-only tool offered: {sorted(names)}")
@@ -90,7 +99,3 @@ jobs:
               except subprocess.TimeoutExpired:
                   bridge.kill()
           PY
-
-      - name: Disable Apple headless MCP
-        if: always()
-        run: sudo -n xcrun mcp-server disable
