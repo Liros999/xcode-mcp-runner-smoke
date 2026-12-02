@@ -33,8 +33,9 @@ jobs:
             if pgrep -x Xcode; then break; fi
             sleep 1
           done
-          pgrep -x Xcode
-          sleep 5
+          xcode_pid="$(pgrep -x Xcode | head -n 1)"
+          printf 'MCP_XCODE_PID=%s\n' "$xcode_pid" >> "$GITHUB_ENV"
+          sleep 12
       - name: Call Apple's MCP server over stdio
         run: |
           python3 -u - <<'PY'
@@ -70,12 +71,12 @@ jobs:
           def request(identifier, method, params=None):
               print("Sending", method)
               send(method, params, identifier)
-              deadline = time.monotonic() + 95
+              deadline = time.monotonic() + 50
               while True:
                   try:
                       message = responses.get(timeout=max(0, deadline - time.monotonic()))
                   except queue.Empty:
-                      raise RuntimeError(f"{method}: no reply within 95 seconds") from None
+                      raise RuntimeError(f"{method}: no reply within 50 seconds") from None
                   if message is None:
                       raise RuntimeError(f"{method}: bridge exited ({bridge.poll()})")
                   if message.get("id") == identifier and ("result" in message or "error" in message):
@@ -111,3 +112,7 @@ jobs:
               except subprocess.TimeoutExpired:
                   bridge.kill()
           PY
+      - name: Check Apple connection diagnostics on failure
+        if: failure()
+        run: |
+          log show --last 4m --style compact --predicate '(process == "mcpbridge" OR process == "Xcode" OR process == "tccd") AND (eventMessage CONTAINS[c] "mcp" OR eventMessage CONTAINS[c] "AppleEvents")' | tail -n 60
