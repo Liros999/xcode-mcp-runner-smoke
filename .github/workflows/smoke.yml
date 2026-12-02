@@ -26,7 +26,9 @@ jobs:
           mkdir mcp-probe
           cd mcp-probe
           swift package init --type executable --name MCPProbe
-          open -a Xcode "$PWD/Package.swift"
+          bridge_path="$(xcrun --find mcpbridge)"
+          xcode_app="${bridge_path%%.app/*}.app"
+          open -a "$xcode_app" "$PWD/Package.swift"
           for i in {1..20}; do
             if pgrep -x Xcode; then break; fi
             sleep 1
