@@ -1,9 +1,19 @@
 name: Apple Xcode MCP read-only smoke test
-on: [push, workflow_dispatch]
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Free standard macOS runner
+        type: choice
+        required: true
+        default: macos-26
+        options:
+          - macos-26
+          - macos-26-intel
 permissions: {}
 jobs:
   probe:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 6
     steps:
       - name: Launch Xcode with a synthetic workspace
