@@ -11,7 +11,8 @@ jobs:
           xcodebuild -version
           xcrun --find mcpbridge
           xcrun --find mcp-server
-          sudo -n xcrun mcp-server enable
+          # Disposable runner only. No checkout or secrets are supplied.
+          sudo -n xcrun mcp-server enable --unsafe-always-allow-all-agents
           xcrun mcp-server status
       - name: Call Apple's MCP server over stdio
         run: |
@@ -89,3 +90,7 @@ jobs:
               except subprocess.TimeoutExpired:
                   bridge.kill()
           PY
+
+      - name: Disable Apple headless MCP
+        if: always()
+        run: sudo -n xcrun mcp-server disable
