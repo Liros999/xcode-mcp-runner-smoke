@@ -111,7 +111,11 @@ try:
     call("XcodeSwitchScheme", schemeName="WatchSmoke", **ctx)
     destinations = call("XcodeListRunDestinations", **ctx)
     device, title = device_and_destination(destinations["destinations"])
-    call("XcodeSwitchRunDestination", displayTitle=title, **ctx)
+    if destinations.get("activeDestinationDisplayTitle") != title:
+        try:
+            call("XcodeSwitchRunDestination", displayTitle=title, **ctx)
+        except RuntimeError:
+            call("XcodeSwitchRunDestination", displayTitle=device["name"], **ctx)
     udid = device["udid"]
     print(f"Booting watch simulator: {title}, {udid}")
     boot = subprocess.Popen(["xcrun", "simctl", "bootstatus", udid, "-b"])
