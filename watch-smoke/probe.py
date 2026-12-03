@@ -112,7 +112,17 @@ try:
     destinations = call("XcodeListRunDestinations", **ctx)
     device, title = device_and_destination(destinations["destinations"])
     call("XcodeSwitchRunDestination", displayTitle=title, **ctx)
-    result = call("BuildProject", timeout=200, **ctx)
+    udid = device["udid"]
+    print(f"Booting watch simulator: {title}, {udid}")
+    boot = subprocess.Popen(["xcrun", "simctl", "bootstatus", udid, "-b"])
+    try:
+        result = call("BuildProject", timeout=220, **ctx)
+        if boot.wait(timeout=260) != 0:
+            raise RuntimeError("Watch simulator boot failed")
+        print("PASS: watch simulator finished booting")
+    finally:
+        if boot.poll() is None:
+            boot.terminate()
     if "succeed" not in str(result.get("buildResult", "")).lower() and "success" not in str(result.get("buildResult", "")).lower():
         raise RuntimeError(f"Official MCP did not confirm a successful build: {result}")
     print("PASS: Apple Xcode MCP built WatchSmoke")
@@ -134,9 +144,6 @@ try:
         app = max(products, key=lambda path: path.stat().st_mtime, default=None)
         if app is None:
             raise RuntimeError("Could not locate the product built by MCP") from error
-        udid = device["udid"]
-        subprocess.run(["xcrun", "simctl", "boot", udid], timeout=30, check=False)
-        simctl("bootstatus", udid, "-b")
         simctl("install", udid, str(app))
         print(simctl("launch", udid, bundle))
         time.sleep(6)

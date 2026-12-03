@@ -13,6 +13,7 @@ jobs:
           persist-credentials: false
       - name: Build and launch the watch app with Apple tooling
         run: |
+          sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
           xcodebuild -version
           xcrun simctl list runtimes
           sudo -n xcrun mcp-server enable --unsafe-always-allow-all-agents
