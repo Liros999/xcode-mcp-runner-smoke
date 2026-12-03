@@ -1,0 +1,96 @@
+name: Apple Xcode MCP headless read-only smoke test
+on: workflow_dispatch
+permissions: {}
+jobs:
+  probe:
+    runs-on: xcode-27
+    timeout-minutes: 6
+    steps:
+      - name: Enable Apple headless MCP
+        run: |
+          xcodebuild -version
+          xcrun --find mcpbridge
+          xcrun --find mcp-server
+          # Disposable runner only. No checkout or secrets are supplied.
+          sudo -n xcrun mcp-server enable --unsafe-always-allow-all-agents
+          xcrun mcp-server status
+      - name: Call Apple's MCP server over stdio
+        run: |
+          python3 -u - <<'PY'
+          import json
+          import queue
+          import subprocess
+          import threading
+          import time
+
+          bridge = subprocess.Popen(["xcrun", "mcpbridge"], stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE, text=True, bufsize=1)
+          responses = queue.Queue()
+
+          def read():
+              for line in bridge.stdout:
+                  try:
+                      responses.put(json.loads(line))
+                  except ValueError:
+                      print("Non-JSON bridge output:", line.strip())
+              responses.put(None)
+
+          threading.Thread(target=read, daemon=True).start()
+
+          def send(method, params=None, identifier=None):
+              message = {"jsonrpc": "2.0", "method": method}
+              if params is not None:
+                  message["params"] = params
+              if identifier is not None:
+                  message["id"] = identifier
+              bridge.stdin.write(json.dumps(message) + "\n")
+              bridge.stdin.flush()
+
+          def request(identifier, method, params=None):
+              print("Sending", method)
+              send(method, params, identifier)
+              deadline = time.monotonic() + 95
+              while True:
+                  try:
+                      message = responses.get(timeout=max(0, deadline - time.monotonic()))
+                  except queue.Empty:
+                      raise RuntimeError(f"{method}: no reply within 95 seconds") from None
+                  if message is None:
+                      raise RuntimeError(f"{method}: bridge exited ({bridge.poll()})")
+                  if message.get("id") == identifier and ("result" in message or "error" in message):
+                      if "error" in message:
+                          raise RuntimeError(f"{method}: {message['error']}")
+                      return message["result"]
+                  print("Other MCP message:", message.get("method", "response"))
+
+          try:
+              init = request(1, "initialize", {
+                  "protocolVersion": "2025-03-26", "capabilities": {},
+                  "clientInfo": {"name": "xcode-mcp-ci-smoke", "version": "1.0"},
+              })
+              print("Server:", json.dumps(init.get("serverInfo")))
+              send("notifications/initialized")
+              tools = request(2, "tools/list")["tools"]
+              names = {tool["name"] for tool in tools}
+              print(f"Discovered {len(names)} tools")
+              allowed = ("XcodeListWorkspaces", "XcodeListWindows", "DocumentationSearch")
+              name = next((name for name in allowed if name in names), None)
+              if not name:
+                  raise RuntimeError(f"No requested read-only tool offered: {sorted(names)}")
+              args = {"query": "HKWorkoutSession Apple Watch"} if name == "DocumentationSearch" else {}
+              result = request(3, "tools/call", {"name": name, "arguments": args})
+              print(f"{name} returned:", json.dumps(result)[:3500])
+              if result.get("isError") or not (result.get("content") or result.get("structuredContent")):
+                  raise RuntimeError(f"{name} did not return a successful result")
+              print("PASS: official Apple Xcode MCP completed a read-only tool call")
+          finally:
+              bridge.terminate()
+              try:
+                  bridge.wait(timeout=5)
+              except subprocess.TimeoutExpired:
+                  bridge.kill()
+          PY
+
+      - name: Disable Apple headless MCP
+        if: always()
+        run: sudo -n xcrun mcp-server disable
