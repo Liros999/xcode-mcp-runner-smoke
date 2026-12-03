@@ -20,7 +20,13 @@ jobs:
           trap 'sudo -n xcrun mcp-server disable' EXIT
           python3 -u watch-smoke/probe.py
       - name: Verify the simulator screen
-        run: swift watch-smoke/verify-screen.swift "$RUNNER_TEMP/watch-smoke.png"
+        run: |
+          if ! command -v tesseract >/dev/null; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install tesseract
+          fi
+          text="$(tesseract "$RUNNER_TEMP/watch-smoke.png" stdout --psm 11)"
+          printf 'Simulator screen text: %s\n' "$text"
+          grep -qi 'WATCH[[:space:]]\+OK' <<< "$text"
       - name: Save simulator screenshot
         if: always()
         uses: actions/upload-artifact@v4
