@@ -79,22 +79,22 @@ def simctl(*args):
 
 
 def device_and_destination(destinations):
+    eligible = [item for item in destinations
+                if item.get("platformIdentifier") == "com.apple.platform.watchsimulator"
+                and item.get("isEligible") and not item.get("isGenericDevice")]
+    eligible.sort(key=lambda item: not item.get("isActive"))
     catalog = json.loads(simctl("list", "devices", "available", "-j"))["devices"]
-    watches = [device for runtime, devices in catalog.items()
-               if "watchOS" in runtime for device in devices]
-    for device in watches:
-        for destination in destinations:
-            title = destination.get("displayTitle", "")
-            fields = json.dumps(destination).lower()
-            if device["udid"].lower() in fields and title:
-                return device, title
-    for device in watches:
-        for destination in destinations:
-            title = destination.get("displayTitle", "")
-            if device["name"] in title and "simulator" in json.dumps(destination).lower():
-                return device, title
-    raise RuntimeError(f"No watch simulator matches the MCP destinations: {destinations}")
-
+    runtimes = {item["identifier"]: item["version"]
+                for item in json.loads(simctl("list", "runtimes", "-j"))["runtimes"]}
+    for destination in eligible:
+        title = destination["displayTitle"]
+        for runtime, devices in catalog.items():
+            if "watchOS" not in runtime or runtimes.get(runtime) != destination["osVersion"]:
+                continue
+            for device in devices:
+                if title == f"{device['name']} ({destination['osVersion']})":
+                    return device, title
+    raise RuntimeError(f"No watch simulator matches the MCP destinations: {eligible}")
 
 threading.Thread(target=read, daemon=True).start()
 workspace = None
@@ -121,8 +121,9 @@ try:
     session = None
     try:
         session = call("DeviceInteractionStartWorkspaceSession", sessionIdentifier="WatchSmoke",
-                       deviceIdentifier=device["udid"], timeout=120, **ctx)["interactionSessionKey"]
+                       timeout=120, **ctx)["interactionSessionKey"]
         call("DeviceInteractionInstallAndRun", interactionSessionKey=session, timeout=150, **ctx)
+        time.sleep(5)
         view = call("DeviceInteractionSynthesize", interactSessionKey=session, activationBundleId=bundle)
         capture = view.get("screenshotPath") or view.get("thumbnailScreenshotPath")
         shutil.copyfile(capture, screenshot)
