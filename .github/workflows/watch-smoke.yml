@@ -1,0 +1,30 @@
+name: Official Xcode MCP watchOS simulator smoke test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  watch-smoke:
+    runs-on: xcode-27
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and launch the watch app with Apple tooling
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes
+          sudo -n xcrun mcp-server enable --unsafe-always-allow-all-agents
+          trap 'sudo -n xcrun mcp-server disable' EXIT
+          python3 -u watch-smoke/probe.py
+      - name: Verify the simulator screen
+        run: swift watch-smoke/verify-screen.swift "$RUNNER_TEMP/watch-smoke.png"
+      - name: Save simulator screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: watch-smoke-simulator
+          path: ${{ runner.temp }}/watch-smoke.png
+          if-no-files-found: ignore
+          retention-days: 7
